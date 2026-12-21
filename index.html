@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project Aurora — Model 01 (Batch 01)</title>
+  <meta name="description" content="Ambient aurora projection paired with tactile hardware dials and an illuminated orange readout. Batch 01 pre-orders open." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+
+    // 1. CENTRALIZED CONFIGURATION
+    const MEDIA_REGISTRY = {
+      HERO_MAIN: { id: 'HERO_MAIN', src: 'aurora-hero.jpg', alt: 'Project Aurora Model 01 — Front three-quarter hardware view', slotLabel: 'HERO_MAIN · 16:10 · aurora-hero.jpg', caption: 'Front Elevation — Satin White & Black' },
+      ROOM_DAY: { id: 'ROOM_DAY', src: 'aurora-bedroom.jpg', alt: 'Project Aurora Model 01 in daylight bedroom setting', slotLabel: 'ROOM_DAY · 16:9 · aurora-bedroom.jpg', caption: 'Daylight Context — Bedside Object' },
+      ROOM_NIGHT: { id: 'ROOM_NIGHT', src: 'aurora-audio.jpg', alt: 'Project Aurora Model 01 illuminated in dark room with orange readout', slotLabel: 'ROOM_NIGHT · 16:9 · aurora-audio.jpg', caption: 'Midnight Context — Active Projection' },
+      DARK_PROJECTION: { id: 'DARK_PROJECTION', src: 'aurora-audio.jpg', alt: 'Project Aurora Model 01 dark-room optical output and orange display', slotLabel: 'DARK_PROJECTION · 16:10 · aurora-audio.jpg', caption: 'Dark-Room Output — Illuminated Readout' },
+      MACRO_DIAL: { id: 'MACRO_DIAL', src: null, alt: 'Project Aurora Model 01 machined rotary dial macro', slotLabel: 'SLOT: MACRO_DIAL · 4:3 · DROP PROVIDED AURORA RENDER HERE', caption: 'Machined Tactile Control' },
+      MACRO_DISPLAY: { id: 'MACRO_DISPLAY', src: 'aurora-audio.jpg', alt: 'Project Aurora Model 01 high-contrast orange hardware display', slotLabel: 'MACRO_DISPLAY · 4:3 · aurora-audio.jpg', caption: 'Glare-Free Orange Display' },
+      MACRO_CHASSIS: { id: 'MACRO_CHASSIS', src: 'aurora-detail.jpg', alt: 'Project Aurora Model 01 dual-tone satin white and black chassis detail', slotLabel: 'MACRO_CHASSIS · 4:3 · aurora-detail.jpg', caption: 'Dual-Tone Satin Chassis & Stand' },
+      ALT_DESK: { id: 'ALT_DESK', src: 'aurora-desk.jpg', alt: 'Project Aurora Model 01 on minimalist desk next to laptop', slotLabel: 'ALT_DESK · 4:3 · aurora-desk.jpg', caption: 'Desk Architecture — Studio Placement' },
+      ALT_WALL: { id: 'ALT_WALL', src: 'aurora-wall.jpg', alt: 'Project Aurora Model 01 wall-mounted configuration', slotLabel: 'ALT_WALL · 4:3 · aurora-wall.jpg', caption: 'Wall Mount — Ambient Wash' },
+      PACKAGING_BOX: { id: 'PACKAGING_BOX', src: null, alt: 'Project Aurora Model 01 rigid matte white Kappa board packaging', slotLabel: 'SLOT: PACKAGING_BOX · 1:1 · RIGID WHITE KAPPA BOARD · ORANGE ACCENT · STRETCHED AURORA WORDMARK', caption: 'Rigid Kappa Board Packaging' },
+    };
+
+    const ORDER_GALLERY_KEYS = ['HERO_MAIN', 'ROOM_DAY', 'MACRO_CHASSIS', 'ALT_DESK', 'ALT_WALL', 'DARK_PROJECTION'];
+
+    const BATCH_CONFIG = {
+      batchName: 'BATCH 01',
+      modelCode: 'AUR-01',
+      revision: 'REV 2.0',
+      offerPrice: 3499,
+      retailPrice: 3999,
+      savings: 500,
+      totalUnits: 100,
+      claimedUnits: 38,
+      dispatchEstimate: '3–4 WEEKS',
+      hardwareReadiness: '80%+',
+      contactEmail: 'hello@projectaurora.in',
+    };
+
+    // 2. WEB AUDIO API — 4MS MECHANICAL MICRO-CLICK
+    let sharedAudioCtx = null;
+    function playMechanicalDetentClick() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+        if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume();
+        const now = sharedAudioCtx.currentTime;
+        const osc = sharedAudioCtx.createOscillator();
+        const gain = sharedAudioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1450, now);
+        osc.frequency.exponentialRampToValueAtTime(280, now + 0.004);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.0045);
+        osc.connect(gain);
+        gain.connect(sharedAudioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.005);
+      } catch {}
+    }
+
+    // 3. RAZORPAY LOADER & HELPERS
+    function loadRazorpayScript() {
+      return new Promise((resolve) => {
+        if (window.Razorpay) return resolve(true);
+        const script = document.createElement('script');
+        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        script.async = true;
+        script.onload = () => resolve(true);
+        script.onerror = () => resolve(false);
+        document.body.appendChild(script);
+      });
+    }
+
+    function generateMockReferenceId() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+      return `AUR-B01-${code}`;
+    }
+
+    const formatINR = (amount) => `₹${amount.toLocaleString('en-IN')}`;
+
+    // 4. GLOBAL STYLES
+    const GlobalStyles = () => (
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+        :root {
+          --bg-canvas: #FFFFFF; --bg-surface: #F4F4F4; --bg-surface-elevated: #EAEAEA; --bg-viewport: #0A0A0A;
+          --border-subtle: #E4E4E4; --border-strong: #111111; --text-primary: #111111; --text-secondary: #6E6E6E; --text-inverse: #FFFFFF;
+          --accent-orange: #FF4D00; --accent-orange-hover: #E04300; --accent-orange-tint: #FFF2EC;
+          --ease-haptic: cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        html { background-color: var(--bg-canvas); color: var(--text-primary); font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; -webkit-font-smoothing: antialiased; scroll-behavior: smooth; }
+        body { margin: 0; background-color: var(--bg-canvas); color: var(--text-primary); overflow-x: hidden; }
+        .font-mono-tech { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
+        .hero-h1 { font-size: clamp(2.5rem, 6vw, 5.25rem); font-weight: 600; line-height: 1.02; letter-spacing: -0.04em; }
+        .section-h2 { font-size: clamp(1.85rem, 3.5vw, 3.25rem); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; }
+        .btn-mechanical { transition: transform 120ms ease, background-color 160ms ease, border-color 160ms ease, color 160ms ease; }
+        .btn-mechanical:active:not(:disabled) { transform: translateY(1px); }
+        .btn-primary-orange { background-color: var(--accent-orange); color: #111111; border: 1px solid var(--accent-orange); }
+        .btn-primary-orange:hover:not(:disabled) { background-color: var(--accent-orange-hover); border-color: var(--accent-orange-hover); }
+        .btn-secondary-outline { background-color: var(--bg-canvas); color: var(--text-primary); border: 1px solid var(--border-strong); }
+        .btn-secondary-outline:hover:not(:disabled) { background-color: var(--border-strong); color: var(--text-inverse); }
+        @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+        .animate-pulse-dot { animation: pulseDot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes heroReveal { from { opacity: 0; transform: scale(0.985) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+        .animate-hero-reveal { animation: heroReveal 650ms var(--ease-haptic) forwards; }
+        @keyframes auroraPulse { 0%, 100% { filter: brightness(var(--vp-bright, 1)) contrast(var(--vp-contrast, 1.05)); } 50% { filter: brightness(calc(var(--vp-bright, 1) * 1.12)) contrast(calc(var(--vp-contrast, 1.05) * 1.04)); } }
+        .mode-pulse-active { animation: auroraPulse 4.2s ease-in-out infinite; }
+        .craft-card { position: relative; transition: border-color 160ms ease; }
+        .craft-card:hover { border-color: var(--border-strong); z-index: 2; }
+        .craft-card .corner-tick { opacity: 0; transition: opacity 180ms var(--ease-haptic); }
+        .craft-card:hover .corner-tick { opacity: 1; }
+        .craft-card .craft-media-inner { transition: transform 420ms var(--ease-haptic); }
+        .craft-card:hover .craft-media-inner { transform: scale(1.03); }
+      `}</style>
+    );
+
+    // 5. BRAND COMPONENTS
+    const AuroraWordmark = ({ className = 'h-4 w-auto', color = 'currentColor' }) => (
+      <svg viewBox="0 0 600 44" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} aria-label="AURORA" role="img">
+        <path d="M0 42L34 2H56L90 42H72L63.5 31.5H26.5L18 42H0ZM34 22H56L45 8.5L34 22Z" fill={color} />
+        <path d="M106 2H122V25.5C122 31.5 126.5 34.5 138 34.5H158C169.5 34.5 174 31.5 174 25.5V2H190V26.5C190 37.5 180 42 160 42H136C116 42 106 37.5 106 26.5V2Z" fill={color} />
+        <path d="M208 2H266C282 2 290 7 290 15.5C290 22 284.5 26 274.5 27.5L293 42H272.5L256 28.5H224V42H208V2ZM224 10V20.5H262C270 20.5 274 18.5 274 15.2C274 11.8 270 10 262 10H224Z" fill={color} />
+        <path d="M306 16C306 6.5 316 2 336 2H364C384 2 394 6.5 394 16V28C394 37.5 384 42 364 42H336C316 42 306 37.5 306 28V16ZM322 17V27C322 32 326.5 34.5 338 34.5H362C373.5 34.5 378 32 378 27V17C378 12 373.5 9.5 362 9.5H338C326.5 9.5 322 12 322 17Z" fill={color} />
+        <path d="M410 2H468C484 2 492 7 492 15.5C492 22 486.5 26 476.5 27.5L495 42H474.5L458 28.5H426V42H410V2ZM426 10V20.5H464C472 20.5 476 18.5 476 15.2C476 11.8 472 10 464 10H426Z" fill={color} />
+        <path d="M510 42L544 2H566L600 42H582L573.5 31.5H536.5L528 42H510ZM544 22H566L555 8.5L544 22Z" fill={color} />
+      </svg>
+    );
+
+    const StudioMediaFrame = ({ mediaKey, className = '', imgClassName = 'w-full h-full object-cover', darkSurface = false, style }) => {
+      const item = MEDIA_REGISTRY[mediaKey];
+      const [imgError, setImgError] = useState(false);
+      useEffect(() => setImgError(false), [mediaKey]);
+
+      if (!item?.src || imgError) {
+        return (
+          <div className={`relative flex flex-col items-center justify-center p-6 select-none overflow-hidden ${className}`} style={{ backgroundColor: darkSurface ? '#0A0A0A' : 'var(--bg-surface)', color: darkSurface ? '#8A8A8A' : 'var(--text-secondary)', ...style }}>
+            <span className="absolute top-3 left-3 font-mono-tech text-xs leading-none opacity-60">+</span>
+            <span className="absolute top-3 right-3 font-mono-tech text-xs leading-none opacity-60">+</span>
+            <span className="absolute bottom-3 left-3 font-mono-tech text-xs leading-none opacity-60">+</span>
+            <span className="absolute bottom-3 right-3 font-mono-tech text-xs leading-none opacity-60">+</span>
+            <div className="border px-3 py-2 text-center max-w-[90%]" style={{ borderColor: darkSurface ? '#262626' : 'var(--border-subtle)', backgroundColor: darkSurface ? '#141414' : 'var(--bg-canvas)' }}>
+              <p className="font-mono-tech text-[11px] uppercase tracking-wider leading-relaxed">[ {item.slotLabel} ]</p>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className={`relative overflow-hidden ${className}`} style={style}>
+          <img src={item.src} alt={item.alt} className={imgClassName} loading="lazy" onError={() => setImgError(true)} />
+        </div>
+      );
+    };
+
+    // 6. GLOBAL LAYOUT
+    const Navbar = ({ currentRoute, onNavigate }) => {
+      const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+      const navItems = [{ label: 'Overview', route: '/' }, { label: 'Specs', route: '/specs' }, { label: 'FAQ', route: '/faq' }];
+      const handleNav = (route) => { setMobileMenuOpen(false); onNavigate(route); };
+
+      return (
+        <>
+          <header className="fixed top-0 left-0 right-0 z-50 h-14 border-b" style={{ backgroundColor: 'rgba(255, 255, 255, 0.92)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)', borderColor: 'var(--border-subtle)' }}>
+            <div className="max-w-[1280px] mx-auto h-full px-5 md:px-10 flex items-center justify-between">
+              <button type="button" onClick={() => handleNav('/')} className="flex items-center focus:outline-none py-2 text-[#111111]" aria-label="Project Aurora Home">
+                <AuroraWordmark className="h-[14px] md:h-[15px] w-auto" color="#111111" />
+              </button>
+              <nav className="hidden md:flex items-center gap-8 h-full" aria-label="Primary">
+                {navItems.map((item) => {
+                  const isActive = currentRoute === item.route;
+                  return (
+                    <button key={item.route} type="button" onClick={() => handleNav(item.route)} className="relative h-full flex items-center text-[13px] font-medium tracking-[-0.01em] transition-colors" style={{ color: isActive ? '#111111' : '#6E6E6E' }}>
+                      {item.label}
+                      {isActive && <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#111111]" />}
+                    </button>
+                  );
+                })}
+              </nav>
+              <div className="flex items-center gap-3 md:gap-4">
+                <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 border border-[#E4E4E4] bg-[#F4F4F4] rounded-[2px]">
+                  <span className="w-[6px] h-[6px] rounded-full bg-[#FF4D00] animate-pulse-dot" />
+                  <span className="font-mono-tech text-[11px] font-medium text-[#111111] uppercase">{BATCH_CONFIG.batchName}</span>
+                </div>
+                <button type="button" onClick={() => handleNav('/order')} className="btn-mechanical btn-primary-orange rounded-[2px] px-3 py-1.5 md:px-4 md:py-2 font-mono-tech text-[11px] md:text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
+                  <span className="hidden sm:inline">Pre-Order — {formatINR(BATCH_CONFIG.offerPrice)}</span>
+                  <span className="sm:hidden">Pre-Order</span>
+                </button>
+                <button type="button" onClick={() => setMobileMenuOpen((p) => !p)} className="md:hidden w-9 h-9 flex flex-col items-center justify-center gap-1.5 border border-[#E4E4E4] rounded-[2px] bg-[#FFFFFF]" aria-label="Toggle Menu">
+                  <span className={`block w-4 h-[1.5px] bg-[#111111] transition-transform duration-150 ${mobileMenuOpen ? 'translate-y-[3.75px] rotate-45' : ''}`} />
+                  <span className={`block w-4 h-[1.5px] bg-[#111111] transition-transform duration-150 ${mobileMenuOpen ? '-translate-y-[3.75px] -rotate-45' : ''}`} />
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {mobileMenuOpen && (
+            <div className="fixed inset-0 top-14 z-40 md:hidden flex flex-col justify-between bg-[#FFFFFF]">
+              <div className="flex flex-col border-t border-[#E4E4E4]">
+                {[
+                  { label: 'Overview', code: '01', route: '/' },
+                  { label: 'Specifications', code: '02', route: '/specs' },
+                  { label: 'FAQ & Policy', code: '03', route: '/faq' },
+                  { label: `Pre-Order Batch 01 — ${formatINR(BATCH_CONFIG.offerPrice)}`, code: '04', route: '/order' },
+                ].map((item) => (
+                  <button key={item.route} type="button" onClick={() => handleNav(item.route)} className="w-full px-5 py-6 border-b border-[#E4E4E4] flex items-center justify-between text-left active:bg-[#F4F4F4]">
+                    <span className="text-xl font-semibold tracking-[-0.02em] text-[#111111]">{item.label}</span>
+                    <span className="font-mono-tech text-xs text-[#6E6E6E]">{item.code} →</span>
+                  </button>
+                ))}
+              </div>
+              <div className="p-5 border-t border-[#E4E4E4] bg-[#F4F4F4]">
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span className="w-[6px] h-[6px] rounded-full bg-[#FF4D00] animate-pulse-dot" />
+                  <span className="font-mono-tech text-[11px] font-semibold uppercase text-[#111111]">BATCH 01 · {BATCH_CONFIG.claimedUnits} / {BATCH_CONFIG.totalUnits} CLAIMED</span>
+                </div>
+                <p className="font-mono-tech text-[11px] text-[#6E6E6E] uppercase">EST. DISPATCH: {BATCH_CONFIG.dispatchEstimate} POST-FUNDING · RAZORPAY VERIFIED</p>
+              </div>
+            </div>
+          )}
+        </>
+      );
+    };
+
+    const MobileStickyBar = ({ currentRoute, onNavigate }) => {
+      const [visible, setVisible] = useState(false);
+      useEffect(() => {
+        const onScroll = () => setVisible(window.scrollY > 450);
+        onScroll();
+        window.addEventListener('scroll', onScroll, { passive: true });
+        return () => window.removeEventListener('scroll', onScroll);
+      }, []);
+      if (!visible || (currentRoute !== '/' && currentRoute !== '/specs')) return null;
+
+      return (
+        <div className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#FFFFFF] border-t border-[#E4E4E4] px-4 py-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono-tech text-base font-semibold text-[#111111]">{formatINR(BATCH_CONFIG.offerPrice)}</span>
+                <span className="font-mono-tech text-xs text-[#6E6E6E] line-through">{formatINR(BATCH_CONFIG.retailPrice)}</span>
+              </div>
+              <p className="font-mono-tech text-[10px] text-[#6E6E6E] uppercase mt-0.5">BATCH 01 · 3–4 WK DISPATCH</p>
+            </div>
+            <button type="button" onClick={() => onNavigate('/order')} className="btn-mechanical btn-primary-orange rounded-[2px] px-4 py-2.5 font-mono-tech text-xs font-semibold uppercase tracking-wider shrink-0">Pre-Order Now</button>
+          </div>
+        </div>
+      );
+    };
+
+    const Footer = ({ onNavigate }) => (
+      <footer className="bg-[#0A0A0A] text-[#FFFFFF] pt-16 pb-12 md:pt-24 md:pb-14 border-t border-[#262626]">
+        <div className="max-w-[1280px] mx-auto px-5 md:px-10">
+          <div className="w-full mb-12 md:mb-16 opacity-95"><AuroraWordmark className="w-full h-auto" color="#FFFFFF" /></div>
+          <div className="border-t border-[#262626] pt-12 pb-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+            <div className="space-y-4">
+              <h3 className="font-mono-tech text-xs uppercase text-[#FFFFFF] font-semibold">Project Aurora</h3>
+              <p className="text-sm text-[#6E6E6E] leading-relaxed">Model 01 — Engineered ambient light. Designed in India.</p>
+              <div className="inline-flex items-center gap-2 pt-1"><span className="w-[6px] h-[6px] rounded-full bg-[#FF4D00] animate-pulse-dot" /><span className="font-mono-tech text-[11px] uppercase text-[#FFFFFF]">BATCH 01 FUNDING</span></div>
+            </div>
+            <div className="space-y-3">
+              <h3 className="font-mono-tech text-xs uppercase text-[#FFFFFF] font-semibold">Navigation</h3>
+              <ul className="space-y-2.5 text-sm text-[#6E6E6E]">
+                <li><button type="button" onClick={() => onNavigate('/')} className="hover:text-[#FFFFFF] transition-colors">Overview</button></li>
+                <li><button type="button" onClick={() => onNavigate('/specs')} className="hover:text-[#FFFFFF] transition-colors">Specifications</button></li>
+                <li><button type="button" onClick={() => onNavigate('/faq')} className="hover:text-[#FFFFFF] transition-colors">FAQ</button></li>
+                <li><button type="button" onClick={() => onNavigate('/order')} className="hover:text-[#FFFFFF] transition-colors">Pre-Order Batch 01</button></li>
+              </ul>
+            </div>
+            <div className="space-y-3">
+              <h3 className="font-mono-tech text-xs uppercase text-[#FFFFFF] font-semibold">Connect</h3>
+              <ul className="space-y-2.5 text-sm text-[#6E6E6E]">
+                <li><a href="#instagram" onClick={(e) => e.preventDefault()} className="hover:text-[#FFFFFF] transition-colors">Instagram ↗</a></li>
+                <li><a href="#whatsapp" onClick={(e) => e.preventDefault()} className="hover:text-[#FFFFFF] transition-colors">WhatsApp Support ↗</a></li>
+                <li><a href={`mailto:${BATCH_CONFIG.contactEmail}`} className="hover:text-[#FFFFFF] transition-colors">{BATCH_CONFIG.contactEmail}</a></li>
+              </ul>
+            </div>
+            <div className="space-y-3">
+              <h3 className="font-mono-tech text-xs uppercase text-[#FFFFFF] font-semibold">Pre-Order Policy</h3>
+              <ul className="space-y-2.5 text-sm text-[#6E6E6E]">
+                <li><button type="button" onClick={() => onNavigate('/faq')} className="hover:text-[#FFFFFF] transition-colors text-left">3–4 Week Dispatch Estimate</button></li>
+                <li><button type="button" onClick={() => onNavigate('/order')} className="hover:text-[#FFFFFF] transition-colors text-left">Razorpay Verified Checkout</button></li>
+                <li><button type="button" onClick={() => onNavigate('/faq')} className="hover:text-[#FFFFFF] transition-colors text-left">Refund &amp; Cancellation Terms</button></li>
+              </ul>
+            </div>
+          </div>
+          <div className="border-t border-[#262626] pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E]">© 2026 PROJECT AURORA. ALL RIGHTS RESERVED.</p>
+            <p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E]">{BATCH_CONFIG.modelCode} / {BATCH_CONFIG.revision}</p>
+          </div>
+        </div>
+      </footer>
+    );
+
+    // 7. HOME SECTIONS
+    const HeroSection = ({ onNavigate }) => (
+      <section className="pt-28 pb-16 md:pt-36 md:pb-24 border-b" style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}>
+        <div className="max-w-[1280px] mx-auto px-5 md:px-10">
+          <div className="max-w-[780px] mx-auto text-center">
+            <p className="font-mono-tech text-[11px] md:text-xs uppercase mb-5" style={{ color: 'var(--text-secondary)' }}>PROJECT AURORA / MODEL 01</p>
+            <h1 className="hero-h1 mb-6" style={{ color: 'var(--text-primary)' }}>Light, engineered to feel.</h1>
+            <p className="text-base md:text-lg leading-[1.55] max-w-[540px] mx-auto mb-8" style={{ color: 'var(--text-secondary)' }}>
+              Ambient aurora projection paired with tactile hardware dials and an illuminated orange readout. Built for desks and dark rooms.
+            </p>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 mb-6">
+              <button type="button" onClick={() => onNavigate('/order')} className="btn-mechanical btn-primary-orange rounded-[2px] px-6 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-2.5">
+                <span>Pre-Order Batch 01 — {formatINR(BATCH_CONFIG.offerPrice)}</span>
+                <span className="line-through opacity-70 font-normal">{formatINR(BATCH_CONFIG.retailPrice)}</span>
+              </button>
+              <button type="button" onClick={() => onNavigate('/specs')} className="btn-mechanical btn-secondary-outline rounded-[2px] px-6 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider">Technical Specs</button>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono-tech text-[11px] uppercase text-[#6E6E6E] mb-12 md:mb-16">
+              <span className="inline-flex items-center gap-1.5"><span className="w-[6px] h-[6px] rounded-full bg-[#FF4D00] animate-pulse-dot" />{BATCH_CONFIG.claimedUnits}/{BATCH_CONFIG.totalUnits} CLAIMED</span>
+              <span>·</span><span>DISPATCH: {BATCH_CONFIG.dispatchEstimate}</span><span>·</span><span>SAVE {formatINR(BATCH_CONFIG.savings)} ON BATCH 01</span>
+            </div>
+          </div>
+          <div className="animate-hero-reveal border border-[#E4E4E4] bg-[#F4F4F4] rounded-[2px] overflow-hidden">
+            <StudioMediaFrame mediaKey="HERO_MAIN" className="w-full aspect-[16/10]" />
+            <div className="px-4 py-3 border-t border-[#E4E4E4] bg-[#FFFFFF] flex items-center justify-between">
+              <span className="font-mono-tech text-[11px] uppercase text-[#6E6E6E]">{MEDIA_REGISTRY.HERO_MAIN.caption}</span>
+              <span className="font-mono-tech text-[11px] uppercase text-[#111111]">{BATCH_CONFIG.modelCode}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+
+    const DayNightSection = () => {
+      const [split, setSplit] = useState(50);
+      return (
+        <section className="py-16 md:py-24 border-b border-[#E4E4E4] bg-[#FFFFFF]">
+          <div className="max-w-[1280px] mx-auto px-5 md:px-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+              <div>
+                <p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E] mb-3">01 / DUAL-STATE ARCHITECTURE</p>
+                <h2 className="section-h2 text-[#111111]">Calm by day. Electric by night.</h2>
+              </div>
+              <p className="text-sm md:text-base text-[#6E6E6E] max-w-[420px]">A quiet satin-white monolith on your desk in daylight. Slide to inspect the high-contrast orange readout after dark.</p>
+            </div>
+            <div className="relative border border-[#E4E4E4] rounded-[2px] overflow-hidden select-none bg-[#0A0A0A]">
+              <div className="relative w-full aspect-[16/9]">
+                <StudioMediaFrame mediaKey="ROOM_NIGHT" darkSurface className="absolute inset-0 w-full h-full" />
+                <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}>
+                  <StudioMediaFrame mediaKey="ROOM_DAY" className="w-full h-full" />
+                </div>
+                <div className="absolute top-0 bottom-0 w-[2px] bg-[#FF4D00] pointer-events-none" style={{ left: `${split}%` }}>
+                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-[2px] bg-[#FF4D00] text-[#111111] font-mono-tech text-xs font-bold flex items-center justify-center shadow">↔</div>
+                </div>
+                <div className="absolute top-4 left-4 px-2.5 py-1 bg-[#FFFFFF]/90 border border-[#E4E4E4] font-mono-tech text-[11px] uppercase text-[#111111]">DAYLIGHT</div>
+                <div className="absolute top-4 right-4 px-2.5 py-1 bg-[#0A0A0A]/90 border border-[#262626] font-mono-tech text-[11px] uppercase text-[#FFFFFF]">MIDNIGHT</div>
+              </div>
+              <div className="px-5 py-4 bg-[#F4F4F4] border-t border-[#E4E4E4] flex items-center gap-4">
+                <span className="font-mono-tech text-[11px] uppercase text-[#6E6E6E] shrink-0">DAY</span>
+                <input type="range" min="0" max="100" value={split} onChange={(e) => setSplit(Number(e.target.value))} aria-label="Compare daylight and midnight states" className="w-full accent-[#FF4D00] cursor-pointer" />
+                <span className="font-mono-tech text-[11px] uppercase text-[#111111] shrink-0">NIGHT</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    };
+
+    const InteractiveDialSection = () => {
+      const [level, setLevel] = useState(65);
+      const [mode, setMode] = useState('STEADY');
+      const modes = ['STEADY', 'PULSE', 'AURORA'];
+      const stepLevel = (delta) => { playMechanicalDetentClick(); setLevel((p) => Math.max(10, Math.min(100, p + delta))); };
+      const dialRotation = ((level - 10) / 90) * 270 - 135;
+
+      return (
+        <section className="py-16 md:py-24 bg-[#0A0A0A] text-[#FFFFFF] border-b border-[#262626]">
+          <div className="max-w-[1280px] mx-auto px-5 md:px-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-7 border border-[#262626] rounded-[2px] overflow-hidden bg-[#000000]">
+              <div className={`relative aspect-[16/10] transition-all duration-300 ${mode === 'PULSE' ? 'mode-pulse-active' : ''}`} style={{ '--vp-bright': (0.35 + (level / 100) * 0.85).toFixed(2), '--vp-contrast': mode === 'AURORA' ? '1.18' : '1.05', filter: `brightness(${(0.35 + (level / 100) * 0.85).toFixed(2)}) contrast(${mode === 'AURORA' ? 1.18 : 1.05})` }}>
+                <StudioMediaFrame mediaKey="DARK_PROJECTION" darkSurface className="w-full h-full" />
+                <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between px-3 py-2 bg-[#0A0A0A]/85 border border-[#262626] font-mono-tech text-[11px] uppercase">
+                  <span className="text-[#FF4D00]">OUTPUT: {level}%</span>
+                  <span className="text-[#FFFFFF]">MODE: {mode}</span>
+                  <span className="text-[#8A8A8A]">2700K–6500K</span>
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-5 space-y-8">
+              <div>
+                <p className="font-mono-tech text-[11px] uppercase text-[#FF4D00] mb-3">02 / TACTILE HARDWARE</p>
+                <h2 className="section-h2 text-[#FFFFFF] mb-4">No apps. Just a machined dial.</h2>
+                <p className="text-sm md:text-base text-[#8A8A8A] leading-relaxed">Every detent clicks with mechanical certainty. Tap the controls below to test the 4ms acoustic feedback and optical intensity.</p>
+              </div>
+              <div className="p-6 border border-[#262626] bg-[#141414] rounded-[2px] flex flex-col items-center gap-6">
+                <div className="relative w-36 h-36 rounded-full border-2 border-[#262626] bg-[#0A0A0A] flex items-center justify-center">
+                  <div className="w-28 h-28 rounded-full border border-[#333333] bg-[#1A1A1A] relative transition-transform duration-150" style={{ transform: `rotate(${dialRotation}deg)` }}>
+                    <span className="absolute top-2.5 left-1/2 -translate-x-1/2 w-1.5 h-5 rounded-full bg-[#FF4D00]" />
+                  </div>
+                  <span className="absolute font-mono-tech text-xs text-[#FFFFFF] pointer-events-none">{level}%</span>
+                </div>
+                <div className="flex items-center gap-3 w-full">
+                  <button type="button" onClick={() => stepLevel(-15)} className="btn-mechanical flex-1 py-2.5 border border-[#262626] bg-[#0A0A0A] hover:border-[#FFFFFF] font-mono-tech text-xs uppercase rounded-[2px]">− Detent</button>
+                  <button type="button" onClick={() => stepLevel(15)} className="btn-mechanical flex-1 py-2.5 border border-[#262626] bg-[#0A0A0A] hover:border-[#FFFFFF] font-mono-tech text-xs uppercase rounded-[2px]">+ Detent</button>
+                </div>
+                <div className="grid grid-cols-3 gap-2 w-full">
+                  {modes.map((m) => (
+                    <button key={m} type="button" onClick={() => { playMechanicalDetentClick(); setMode(m); }} className={`btn-mechanical py-2 font-mono-tech text-[11px] uppercase rounded-[2px] border ${mode === m ? 'bg-[#FF4D00] text-[#111111] border-[#FF4D00] font-semibold' : 'bg-[#0A0A0A] text-[#8A8A8A] border-[#262626] hover:text-[#FFFFFF]'}`}>{m}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    };
+
+    const CraftGridSection = () => {
+      const cards = [
+        { key: 'MACRO_DIAL', code: 'A1', title: 'Machined Rotary Encoder', desc: '24-detent tactile feedback with zero software latency.' },
+        { key: 'MACRO_DISPLAY', code: 'A2', title: 'Signal Orange Readout', desc: 'Glare-free dark-room legibility without blue-light harshness.' },
+        { key: 'MACRO_CHASSIS', code: 'A3', title: 'Dual-Tone Satin Enclosure', desc: 'Matte white upper shell anchored by a weighted black base.' },
+        { key: 'ALT_DESK', code: 'A4', title: 'Desk Architecture', desc: 'Compact footprint engineered to sit beside your primary monitor.' },
+        { key: 'ALT_WALL', code: 'A5', title: 'Wall-Mount Ready', desc: 'Keyhole rear bracket for indirect ambient wall washing.' },
+        { key: 'PACKAGING_BOX', code: 'A6', title: 'Rigid Kappa Packaging', desc: 'Matte white architectural box with signal orange interior tray.' },
+      ];
+      return (
+        <section className="py-16 md:py-24 border-b border-[#E4E4E4] bg-[#FFFFFF]">
+          <div className="max-w-[1280px] mx-auto px-5 md:px-10">
+            <div className="mb-12">
+              <p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E] mb-3">03 / INDUSTRIAL DESIGN</p>
+              <h2 className="section-h2 text-[#111111]">Every surface intentional.</h2>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {cards.map((card) => (
+                <div key={card.key} className="craft-card border border-[#E4E4E4] bg-[#FFFFFF] rounded-[2px] overflow-hidden">
+                  <span className="corner-tick absolute top-2 left-2 z-10 font-mono-tech text-[10px] text-[#FF4D00]">+</span>
+                  <span className="corner-tick absolute top-2 right-2 z-10 font-mono-tech text-[10px] text-[#FF4D00]">+</span>
+                  <div className="overflow-hidden border-b border-[#E4E4E4]"><StudioMediaFrame mediaKey={card.key} className="craft-media-inner w-full aspect-[4/3]" /></div>
+                  <div className="p-5">
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-base font-semibold tracking-[-0.01em] text-[#111111]">{card.title}</h3>
+                      <span className="font-mono-tech text-[11px] text-[#6E6E6E]">{card.code}</span>
+                    </div>
+                    <p className="text-sm text-[#6E6E6E] leading-relaxed">{card.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      );
+    };
+
+    const BatchStatusSection = ({ onNavigate }) => {
+      const pct = Math.round((BATCH_CONFIG.claimedUnits / BATCH_CONFIG.totalUnits) * 100);
+      return (
+        <section className="py-16 md:py-24 border-b border-[#E4E4E4] bg-[#F4F4F4]">
+          <div className="max-w-[1280px] mx-auto px-5 md:px-10">
+            <div className="border border-[#E4E4E4] bg-[#FFFFFF] p-6 md:p-12 rounded-[2px]">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
+                <div>
+                  <div className="inline-flex items-center gap-2 mb-3"><span className="w-[6px] h-[6px] rounded-full bg-[#FF4D00] animate-pulse-dot" /><span className="font-mono-tech text-[11px] uppercase text-[#111111] font-semibold">{BATCH_CONFIG.batchName} · LIVE ALLOCATION</span></div>
+                  <h2 className="section-h2 text-[#111111]">100 serialized units.</h2>
+                </div>
+                <div className="text-left md:text-right">
+                  <div className="flex items-baseline md:justify-end gap-2.5">
+                    <span className="font-mono-tech text-3xl font-semibold text-[#111111]">{formatINR(BATCH_CONFIG.offerPrice)}</span>
+                    <span className="font-mono-tech text-sm text-[#6E6E6E] line-through">{formatINR(BATCH_CONFIG.retailPrice)}</span>
+                  </div>
+                  <p className="font-mono-tech text-[11px] uppercase text-[#FF4D00] mt-1">FOUNDING BATCH PRICE · SAVE {formatINR(BATCH_CONFIG.savings)}</p>
+                </div>
+              </div>
+              <div className="mb-8">
+                <div className="flex items-center justify-between font-mono-tech text-xs uppercase mb-2">
+                  <span className="text-[#111111] font-semibold">{BATCH_CONFIG.claimedUnits} / {BATCH_CONFIG.totalUnits} CLAIMED</span>
+                  <span className="text-[#6E6E6E]">{BATCH_CONFIG.totalUnits - BATCH_CONFIG.claimedUnits} REMAINING</span>
+                </div>
+                <div className="w-full h-2.5 bg-[#EAEAEA] rounded-[2px] overflow-hidden"><div className="h-full bg-[#FF4D00]" style={{ width: `${pct}%` }} /></div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-[#E4E4E4] mb-8">
+                <div><p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E]">HARDWARE READINESS</p><p className="font-mono-tech text-lg font-semibold text-[#111111] mt-1">{BATCH_CONFIG.hardwareReadiness} COMPLETE</p></div>
+                <div><p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E]">ESTIMATED DISPATCH</p><p className="font-mono-tech text-lg font-semibold text-[#111111] mt-1">{BATCH_CONFIG.dispatchEstimate}</p></div>
+                <div><p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E]">CHECKOUT</p><p className="font-mono-tech text-lg font-semibold text-[#111111] mt-1">RAZORPAY VERIFIED</p></div>
+              </div>
+              <button type="button" onClick={() => onNavigate('/order')} className="btn-mechanical btn-primary-orange w-full sm:w-auto rounded-[2px] px-8 py-4 font-mono-tech text-xs font-semibold uppercase tracking-wider">Reserve Your Batch 01 Unit →</button>
+            </div>
+          </div>
+        </section>
+      );
+    };
+
+    const FinalCtaSection = ({ onNavigate }) => (
+      <section className="py-16 md:py-24 bg-[#FFFFFF]">
+        <div className="max-w-[820px] mx-auto px-5 md:px-10 text-center">
+          <p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E] mb-4">MODEL 01 / {BATCH_CONFIG.revision}</p>
+          <h2 className="section-h2 text-[#111111] mb-6">Ready for your desk.</h2>
+          <p className="text-base text-[#6E6E6E] mb-8">Lock in the {formatINR(BATCH_CONFIG.offerPrice)} Batch 01 price before retail moves to {formatINR(BATCH_CONFIG.retailPrice)}.</p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button type="button" onClick={() => onNavigate('/order')} className="btn-mechanical btn-primary-orange w-full sm:w-auto rounded-[2px] px-8 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider">Pre-Order — {formatINR(BATCH_CONFIG.offerPrice)}</button>
+            <button type="button" onClick={() => onNavigate('/faq')} className="btn-mechanical btn-secondary-outline w-full sm:w-auto rounded-[2px] px-8 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider">Read FAQ</button>
+          </div>
+        </div>
+      </section>
+    );
+
+    // 8. DEDICATED PAGES
+    const OrderPage = () => {
+      const [activeImg, setActiveImg] = useState(ORDER_GALLERY_KEYS[0]);
+      const [quantity, setQuantity] = useState(1);
+      const [form, setForm] = useState({ fullName: '', email: '', phone: '', address: '', city: '', state: '', pinCode: '' });
+      const [submitting, setSubmitting] = useState(false);
+      const [orderRef, setOrderRef] = useState(null);
+      const totalAmount = quantity * BATCH_CONFIG.offerPrice;
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        playMechanicalDetentClick();
+        setSubmitting(true);
+        await loadRazorpayScript();
+        setTimeout(() => { setOrderRef(generateMockReferenceId()); setSubmitting(false); }, 650);
+      };
+
+      return (
+        <section className="pt-24 pb-20 md:pt-32 md:pb-24 bg-[#FFFFFF] min-h-screen">
+          <div className="max-w-[1280px] mx-auto px-5 md:px-10">
+            <div className="mb-10">
+              <p className="font-mono-tech text-[11px] uppercase text-[#FF4D00] mb-2">BATCH 01 PRE-ORDER</p>
+              <h1 className="section-h2 text-[#111111]">Configure &amp; Reserve Model 01</h1>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+              <div className="lg:col-span-7 space-y-4">
+                <div className="border border-[#E4E4E4] rounded-[2px] overflow-hidden bg-[#F4F4F4]"><StudioMediaFrame mediaKey={activeImg} className="w-full aspect-[16/10]" /></div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {ORDER_GALLERY_KEYS.map((key) => (
+                    <button key={key} type="button" onClick={() => { playMechanicalDetentClick(); setActiveImg(key); }} className={`border rounded-[2px] overflow-hidden ${activeImg === key ? 'border-[#FF4D00] ring-1 ring-[#FF4D00]' : 'border-[#E4E4E4]'}`}>
+                      <StudioMediaFrame mediaKey={key} className="w-full aspect-square" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="lg:col-span-5">
+                {orderRef ? (
+                  <div className="border border-[#111111] bg-[#F4F4F4] p-8 rounded-[2px] space-y-4">
+                    <span className="inline-block px-2.5 py-1 bg-[#FF4D00] text-[#111111] font-mono-tech text-[11px] font-semibold uppercase">RESERVATION CONFIRMED</span>
+                    <h2 className="text-2xl font-semibold text-[#111111]">Batch 01 Unit Reserved</h2>
+                    <p className="font-mono-tech text-sm text-[#111111]">REF ID: {orderRef}</p>
+                    <p className="text-sm text-[#6E6E6E]">Thank you, {form.fullName || 'Backer'}. Your reservation for {quantity} × Model 01 ({formatINR(totalAmount)}) has been logged. Dispatch estimate: {BATCH_CONFIG.dispatchEstimate}.</p>
+                    <button type="button" onClick={() => setOrderRef(null)} className="btn-mechanical btn-secondary-outline rounded-[2px] px-5 py-2.5 font-mono-tech text-xs uppercase">Place Another Order</button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmit} className="border border-[#E4E4E4] bg-[#FFFFFF] p-6 md:p-8 rounded-[2px] space-y-5">
+                    <div className="flex items-center justify-between pb-4 border-b border-[#E4E4E4]">
+                      <div>
+                        <p className="font-semibold text-[#111111]">Project Aurora — Model 01</p>
+                        <p className="font-mono-tech text-[11px] text-[#6E6E6E] uppercase">SATIN WHITE &amp; BLACK · {BATCH_CONFIG.batchName}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-mono-tech text-lg font-semibold text-[#111111]">{formatINR(BATCH_CONFIG.offerPrice)}</p>
+                        <p className="font-mono-tech text-xs text-[#6E6E6E] line-through">{formatINR(BATCH_CONFIG.retailPrice)}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono-tech text-xs uppercase text-[#6E6E6E]">QUANTITY</span>
+                      <div className="flex items-center border border-[#E4E4E4] rounded-[2px]">
+                        <button type="button" onClick={() => { playMechanicalDetentClick(); setQuantity((q) => Math.max(1, q - 1)); }} className="px-3 py-1.5 font-mono-tech text-sm hover:bg-[#F4F4F4]">−</button>
+                        <span className="px-4 py-1.5 font-mono-tech text-sm font-semibold">{quantity}</span>
+                        <button type="button" onClick={() => { playMechanicalDetentClick(); setQuantity((q) => Math.min(5, q + 1)); }} className="px-3 py-1.5 font-mono-tech text-sm hover:bg-[#F4F4F4]">+</button>
+                      </div>
+                    </div>
+                    <div className="space-y-3">
+                      <input required placeholder="Full Name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="w-full px-3.5 py-2.5 border border-[#E4E4E4] rounded-[2px] text-sm focus:outline-none focus:border-[#111111]" />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input required type="email" placeholder="Email Address" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3.5 py-2.5 border border-[#E4E4E4] rounded-[2px] text-sm focus:outline-none focus:border-[#111111]" />
+                        <input required type="tel" placeholder="Phone (+91)" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3.5 py-2.5 border border-[#E4E4E4] rounded-[2px] text-sm focus:outline-none focus:border-[#111111]" />
+                      </div>
+                      <input required placeholder="Shipping Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full px-3.5 py-2.5 border border-[#E4E4E4] rounded-[2px] text-sm focus:outline-none focus:border-[#111111]" />
+                      <div className="grid grid-cols-3 gap-3">
+                        <input required placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="w-full px-3.5 py-2.5 border border-[#E4E4E4] rounded-[2px] text-sm focus:outline-none focus:border-[#111111]" />
+                        <input required placeholder="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className="w-full px-3.5 py-2.5 border border-[#E4E4E4] rounded-[2px] text-sm focus:outline-none focus:border-[#111111]" />
+                        <input required placeholder="PIN Code" value={form.pinCode} onChange={(e) => setForm({ ...form, pinCode: e.target.value })} className="w-full px-3.5 py-2.5 border border-[#E4E4E4] rounded-[2px] text-sm focus:outline-none focus:border-[#111111]" />
+                      </div>
+                    </div>
+                    <div className="pt-3 border-t border-[#E4E4E4] flex items-center justify-between">
+                      <span className="font-mono-tech text-xs uppercase text-[#6E6E6E]">TOTAL DUE</span>
+                      <span className="font-mono-tech text-xl font-semibold text-[#111111]">{formatINR(totalAmount)}</span>
+                    </div>
+                    <button type="submit" disabled={submitting} className="btn-mechanical btn-primary-orange w-full py-3.5 rounded-[2px] font-mono-tech text-xs font-semibold uppercase tracking-wider">{submitting ? 'Initializing Razorpay...' : `Pay ${formatINR(totalAmount)} via Razorpay`}</button>
+                    <p className="font-mono-tech text-[10px] uppercase text-[#6E6E6E] text-center">EST. DISPATCH: {BATCH_CONFIG.dispatchEstimate} · 100% REFUNDABLE PRIOR TO SHIPPING</p>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    };
+
+    const SpecsPage = ({ onNavigate }) => {
+      const specs = [
+        ['Model Code', `${BATCH_CONFIG.modelCode} (${BATCH_CONFIG.revision})`],
+        ['Optical Engine', 'Custom diffused aurora projection array + wide-angle lens'],
+        ['Controls', 'Machined 24-detent rotary encoder + tactile mode switch'],
+        ['Display', 'High-contrast Signal Orange (#FF4D00) dark-room readout'],
+        ['Chassis', 'Dual-tone satin white polymer + weighted matte black base'],
+        ['Mounting', 'Desk stand (integrated) + rear wall-mount keyhole'],
+        ['Power Input', 'USB-C 5V / 2A (braided cable included)'],
+        ['Packaging', 'Rigid matte white Kappa board with orange accent tray'],
+      ];
+      return (
+        <section className="pt-24 pb-20 md:pt-32 md:pb-24 bg-[#FFFFFF] min-h-screen">
+          <div className="max-w-[1000px] mx-auto px-5 md:px-10">
+            <p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E] mb-3">TECHNICAL DOCUMENTATION</p>
+            <h1 className="section-h2 text-[#111111] mb-10">Specifications — Model 01</h1>
+            <div className="border-t border-[#111111] mb-14">
+              {specs.map(([label, val]) => (
+                <div key={label} className="py-4 border-b border-[#E4E4E4] grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <span className="font-mono-tech text-xs uppercase text-[#6E6E6E]">{label}</span>
+                  <span className="sm:col-span-2 text-sm md:text-base text-[#111111] font-medium">{val}</span>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center border border-[#E4E4E4] p-6 md:p-8 bg-[#F4F4F4] rounded-[2px]">
+              <StudioMediaFrame mediaKey="PACKAGING_BOX" className="w-full aspect-square border border-[#E4E4E4]" />
+              <div className="space-y-4">
+                <p className="font-mono-tech text-[11px] uppercase text-[#FF4D00]">IN THE BOX</p>
+                <h2 className="text-2xl font-semibold text-[#111111]">Everything you need.</h2>
+                <ul className="space-y-2 text-sm text-[#6E6E6E]">
+                  <li>• Project Aurora Model 01 Unit</li>
+                  <li>• 2m Braided USB-C Power Cable</li>
+                  <li>• Wall-Mount Hardware Kit</li>
+                  <li>• Numbered Batch 01 Calibration Card</li>
+                </ul>
+                <button type="button" onClick={() => onNavigate('/order')} className="btn-mechanical btn-primary-orange rounded-[2px] px-6 py-3 font-mono-tech text-xs font-semibold uppercase tracking-wider mt-2">Pre-Order — {formatINR(BATCH_CONFIG.offerPrice)}</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    };
+
+    const FaqPage = ({ onNavigate }) => {
+      const [openIdx, setOpenIdx] = useState(0);
+      const faqs = [
+        { q: 'When will Batch 01 ship?', a: `Hardware engineering is ${BATCH_CONFIG.hardwareReadiness} complete. Batch 01 units are estimated to dispatch within ${BATCH_CONFIG.dispatchEstimate} post-funding with tracking sent via email and WhatsApp.` },
+        { q: 'Why is Batch 01 priced at ₹3,499 instead of ₹3,999?', a: 'Early supporters who reserve from the first 100 serialized units receive a ₹500 founding discount before standard retail pricing takes effect.' },
+        { q: 'Can I cancel my pre-order for a refund?', a: 'Yes. Any Batch 01 pre-order can be cancelled for a 100% refund at any time prior to dispatch by emailing hello@projectaurora.in with your Reference ID.' },
+        { q: 'Does Model 01 require a smartphone app or Wi-Fi?', a: 'No. Model 01 is intentionally offline-first. Every brightness level and projection mode is controlled directly from the machined rotary dial.' },
+      ];
+      return (
+        <section className="pt-24 pb-20 md:pt-32 md:pb-24 bg-[#FFFFFF] min-h-screen">
+          <div className="max-w-[820px] mx-auto px-5 md:px-10">
+            <p className="font-mono-tech text-[11px] uppercase text-[#6E6E6E] mb-3">SUPPORT &amp; POLICY</p>
+            <h1 className="section-h2 text-[#111111] mb-10">Frequently Asked Questions</h1>
+            <div className="border-t border-[#111111] mb-12">
+              {faqs.map((item, idx) => {
+                const isOpen = openIdx === idx;
+                return (
+                  <div key={item.q} className="border-b border-[#E4E4E4]">
+                    <button type="button" onClick={() => { playMechanicalDetentClick(); setOpenIdx(isOpen ? -1 : idx); }} className="w-full py-5 flex items-center justify-between text-left gap-4">
+                      <span className="text-base md:text-lg font-semibold text-[#111111]">{item.q}</span>
+                      <span className="font-mono-tech text-lg text-[#FF4D00] shrink-0">{isOpen ? '−' : '+'}</span>
+                    </button>
+                    {isOpen && <p className="pb-5 text-sm md:text-base text-[#6E6E6E] leading-relaxed">{item.a}</p>}
+                  </div>
+                );
+              })}
+            </div>
+            <button type="button" onClick={() => onNavigate('/order')} className="btn-mechanical btn-primary-orange rounded-[2px] px-6 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider">Proceed to Pre-Order →</button>
+          </div>
+        </section>
+      );
+    };
+
+    // 9. ROOT APP & HASH ROUTER
+    const getRouteFromHash = () => {
+      const h = window.location.hash.replace('#', '');
+      return (h === '/order' || h === '/specs' || h === '/faq') ? h : '/';
+    };
+
+    const App = () => {
+      const [currentRoute, setCurrentRoute] = useState(getRouteFromHash);
+      useEffect(() => {
+        const onHash = () => setCurrentRoute(getRouteFromHash());
+        window.addEventListener('hashchange', onHash);
+        return () => window.removeEventListener('hashchange', onHash);
+      }, []);
+
+      const navigate = useCallback((route) => {
+        window.location.hash = route === '/' ? '' : route;
+        setCurrentRoute(route);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }, []);
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          <GlobalStyles />
+          <Navbar currentRoute={currentRoute} onNavigate={navigate} />
+          <main className="flex-1">
+            {currentRoute === '/' && (
+              <>
+                <HeroSection onNavigate={navigate} />
+                <DayNightSection />
+                <InteractiveDialSection />
+                <CraftGridSection />
+                <BatchStatusSection onNavigate={navigate} />
+                <FinalCtaSection onNavigate={navigate} />
+              </>
+            )}
+            {currentRoute === '/order' && <OrderPage />}
+            {currentRoute === '/specs' && <SpecsPage onNavigate={navigate} />}
+            {currentRoute === '/faq' && <FaqPage onNavigate={navigate} />}
+          </main>
+          <Footer onNavigate={navigate} />
+          <MobileStickyBar currentRoute={currentRoute} onNavigate={navigate} />
+        </div>
+      );
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
